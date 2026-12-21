@@ -227,10 +227,12 @@ async def assign_set(cb: CallbackQuery, bot: Bot):
     to_driver = await _try_send(
         bot,
         driver_id,
-        f"🆕 <b>Sizga buyurtma biriktirildi</b> (#{order_id})\n"
-        f"📍 {e(o['from_place'])} → {e(o['to_place'])}\n🕒 {e(o['depart'])}\n"
+        f"🆕 <b>SIZGA BUYURTMA BIRIKTIRILDI</b> (#{order_id})\n{texts.LINE}\n"
+        f"📍 {texts.bold_both(o['from_place'] + ' → ' + o['to_place'])}\n"
+        f"🕒 {texts.bold_both(o['depart'])}\n"
+        f"👥 <b>{o['people']} kishi</b>\n{texts.LINE}\n"
         f"👤 {texts.user_link(client['tg_id'], client['name'], client['username'])}\n"
-        f"📞 {e(client['phone'])}\n👥 {o['people']} kishi",
+        f"📞 <b>{e(client['phone'])}</b>",
     )
     to_client = await _try_send(
         bot,

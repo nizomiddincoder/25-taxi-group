@@ -8,6 +8,7 @@ from aiogram.exceptions import TelegramBadRequest
 import config
 import db
 import kb
+import translit
 
 log = logging.getLogger(__name__)
 
@@ -108,24 +109,38 @@ async def delete_group_posts(bot: Bot, trip_id: int) -> None:
             return
 
 
+LINE = "━━━━━━━━━━━━━━━"
+
+
+def bold_both(text: str, indent: str = "      ") -> str:
+    """Matnni qalin qilib, avval lotin, keyin kirill harfida beradi (bir xil bo'lsa bir marta)."""
+    lat, cyr = translit.both(text)
+    if lat.strip() == cyr.strip():
+        return f"<b>{e(lat)}</b>"
+    return f"<b>{e(lat)}</b>\n{indent}<b>{e(cyr)}</b>"
+
+
 async def notify_admin_order(bot: Bot, order_id: int) -> None:
     o = await db.get_order(order_id)
     client = await db.get_user(o["client_id"])
-    lines = [f"🆕 <b>Yangi buyurtma #{o['id']}</b>"]
     trip = await db.get_trip(o["trip_id"]) if o["trip_id"] else None
-    lines.append("Turi: <b>E'londan buyurtma</b>" if trip else "Turi: <b>Mustaqil buyurtma</b>")
-    lines += [
-        f"👤 Mijoz: {user_link(client['tg_id'], client['name'], client['username'])}",
-        f"📞 Telefon: {e(client['phone'])}",
-        f"📍 Yo'nalish: <b>{e(o['from_place'])} → {e(o['to_place'])}</b>",
-        f"🕒 Vaqt: {e(o['depart'])}",
-        f"👥 Odam soni: {o['people']}",
+    route = f"{o['from_place']} → {o['to_place']}"
+    lines = [
+        f"🆕 <b>YANGI BUYURTMA #{o['id']}</b>",
+        LINE,
+        f"📍 {bold_both(route)}",
+        f"🕒 {bold_both(o['depart'])}",
+        f"👥 <b>{o['people']} kishi</b>",
+        LINE,
+        f"👤 <b>Mijoz:</b> {user_link(client['tg_id'], client['name'], client['username'])}",
+        f"📞 <b>{e(client['phone'])}</b>",
+        "📌 <b>E'londan buyurtma</b>" if trip else "📌 <b>Mustaqil buyurtma</b>",
     ]
     if trip:
         d = await db.get_user(trip["driver_id"])
         lines.append(
-            f"\n📢 Shofyor e'loni #{trip['id']}: {user_link(d['tg_id'], d['name'], d['username'])}, "
-            f"{e(d['phone'])}"
+            f"🚖 <b>Shofyor (e'lon #{trip['id']}):</b> "
+            f"{user_link(d['tg_id'], d['name'], d['username'])}, <b>{e(d['phone'])}</b>"
         )
     lines.append("\n↩️ <i>Mijozga javob yozish uchun shu xabarga reply qiling.</i>")
     await send_admin(
@@ -134,7 +149,6 @@ async def notify_admin_order(bot: Bot, order_id: int) -> None:
         client["tg_id"],
         kb.admin_order_kb(order_id, client["tg_id"], with_assign=trip is None),
     )
-
 
 async def send_admin(bot: Bot, text: str, client_id: int, markup=None):
     """Admin guruhiga yuboradi va xabarni mijozga bog'laydi (reply bilan javob berish uchun)."""

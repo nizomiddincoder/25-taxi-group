@@ -12,6 +12,7 @@ import config
 import db
 import kb
 import texts
+import translit
 from texts import e
 
 log = logging.getLogger(__name__)
@@ -88,7 +89,14 @@ async def moderate(message: Message, bot: Bot):
     # anonim admin / kanal nomidan yozilganlar va botlar tegilmaydi
     if message.sender_chat or not u or u.is_bot:
         return
-    if await _is_group_admin(bot, message.chat.id, u.id):
+    row = await db.get_user(u.id)
+    is_driver = bool(row and row["is_driver"])
+
+    # ADMIN_IDS dagilarga tegilmaydi. Guruh adminlari ham, lekin ro'yxatdan o'tgan SHOFYOR bo'lsa
+    # (guruh admini bo'lsa ham) hamma qatori guruhga yoza olmaydi.
+    if u.id in config.ADMIN_IDS:
+        return
+    if not is_driver and await _is_group_admin(bot, message.chat.id, u.id):
         return
 
     # bloklanganlarning xabari jimgina o'chiriladi, adminga bormaydi
@@ -99,27 +107,26 @@ async def moderate(message: Message, bot: Bot):
             pass
         return
 
-    row = await db.get_user(u.id)
-    is_driver = bool(row and row["is_driver"])
-
     # 1) mijoz xabari adminga (shofyorning erkin xabari yuborilmaydi)
     if not is_driver:
         header = (
-            f"📩 <b>Guruhdan mijoz xabari</b>\n"
-            f"👥 Guruh: {e(message.chat.title)}\n"
-            f"👤 {texts.user_link(u.id, u.full_name, u.username)}"
+            f"📩 <b>GURUHDAN MIJOZ XABARI</b>\n"
+            f"{texts.LINE}\n"
+            f"👥 <b>Guruh:</b> {e(message.chat.title)}\n"
+            f"👤 <b>Mijoz:</b> {texts.user_link(u.id, u.full_name, u.username)}"
         )
         if row and row["phone"]:
-            header += f"\n📞 {e(row['phone'])}"
+            header += f"\n📞 <b>{e(row['phone'])}</b>"
+        body_src = (message.text if message.content_type == ContentType.TEXT else message.caption) or ""
+        if body_src:  # matn lotin va kirill harfida, qalin
+            lat, cyr = translit.both(body_src[:1500])
+            header += f"\n{texts.LINE}\n🔤 <b>Lotin:</b>\n<b>{e(lat)}</b>"
+            if lat.strip() != cyr.strip():
+                header += f"\n\n🔠 <b>Кирилл:</b>\n<b>{e(cyr)}</b>"
         header_tail = "\n\n↩️ <i>Javob yozish uchun shu xabarga reply qiling.</i>"
         try:
             if message.content_type == ContentType.TEXT:
-                await texts.send_admin(
-                    bot,
-                    f"{header}\n\n{e((message.text or '')[:3500])}{header_tail}",
-                    u.id,
-                    kb.admin_client_kb(u.id),
-                )
+                await texts.send_admin(bot, header + header_tail, u.id, kb.admin_client_kb(u.id))
             else:
                 await texts.send_admin(bot, header + header_tail, u.id, kb.admin_client_kb(u.id))
                 copied = await message.copy_to(config.ADMIN_GROUP_ID)
@@ -141,12 +148,15 @@ async def moderate(message: Message, bot: Bot):
 
     # 3) yozgan odamga botga olib boruvchi tugma
     if is_driver:
-        text = f"🚖 {u.mention_html()}, e'lonni bot orqali bering 👇"
-        markup = kb.order_link_kb("trip", "📢 E'lon berish")
+        text = (
+            f"🚫 {u.mention_html()}, <b>guruhga yozish mumkin emas!</b>\n"
+            f"E'lon berish uchun <b>botga yozing</b> 👇"
+        )
+        markup = kb.order_link_kb("trip", "🤖 Botga yozish (e'lon berish)")
     else:
         text = (
-            f"✅ {u.mention_html()}, xabaringiz adminga yuborildi.\n"
-            f"Buyurtmani tezlashtirish uchun pastdagi tugmani bosing 👇"
+            f"🚫 {u.mention_html()}, <b>guruhga yozish mumkin emas!</b>\n"
+            f"✅ Xabaringiz adminga yuborildi. Buyurtma uchun <b>botga yozing</b> 👇"
         )
-        markup = kb.order_link_kb("order", "🚕 Buyurtma berish")
+        markup = kb.order_link_kb("order", "🤖 Botga yozish (buyurtma berish)")
     await _temp_notice(bot, message.chat.id, u.id, text, markup)
