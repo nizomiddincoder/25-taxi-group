@@ -343,3 +343,7 @@ async def stats() -> dict:
         "drivers": await n("SELECT COUNT(*) FROM users WHERE is_driver=1"),
         "blocked": await n("SELECT COUNT(*) FROM blocked_users"),
     }
+
+
+async def set_is_driver(tg_id: int, flag: bool):
+    await _exec("UPDATE users SET is_driver=? WHERE tg_id=?", (1 if flag else 0, tg_id))

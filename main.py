@@ -12,6 +12,26 @@ from handlers import admin, client, driver, group, menu, panel, profile
 from middlewares import BlockMiddleware, ScriptRequestMiddleware
 
 
+def _log_storage() -> None:
+    """Railway'da baza Volume'da turganini tekshiradi (aks holda har deploy'da o'chib ketadi)."""
+    import os
+
+    log = logging.getLogger("storage")
+    path = os.path.abspath(config.DB_PATH)
+    vol = os.getenv("RAILWAY_VOLUME_MOUNT_PATH", "")
+    on_railway = bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PROJECT_ID"))
+    if vol and path.startswith(os.path.abspath(vol)):
+        log.info("✅ Baza Volume'da saqlanadi: %s", path)
+    elif on_railway:
+        log.error(
+            "❌ Baza Volume'da EMAS (%s): har deploy'da barcha ma'lumot o'chadi! "
+            "Volume qo'shing (mount path /data) va Variables'dan DB_PATH ni olib tashlang.",
+            path,
+        )
+    else:
+        log.info("Baza: %s", path)
+
+
 async def check_chats(bot: Bot, bot_id: int) -> None:
     """Ishga tushganda guruhlarni tekshiradi va muammolarni logga yozadi."""
     log = logging.getLogger("check")
@@ -41,6 +61,7 @@ async def main() -> None:
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     await db.init()
+    _log_storage()
 
     bot = Bot(config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     me = await bot.get_me()

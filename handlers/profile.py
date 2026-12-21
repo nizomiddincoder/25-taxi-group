@@ -6,6 +6,7 @@ from aiogram.types import CallbackQuery, Message
 import db
 import kb
 import texts
+from handlers import driver
 from states import Profile
 from texts import e
 
@@ -61,6 +62,37 @@ async def profile_action(cb: CallbackQuery, state: FSMContext):
     if not u:
         await cb.answer("Avval ro'yxatdan o'ting.", show_alert=True)
         return
+
+    # ---- rolni o'zgartirish ----
+    if action == "role":
+        if u["is_driver"]:
+            await cb.message.answer(
+                "🙋 <b>Mijoz bo'lasizmi?</b>\n\nFaol e'lonlaringiz yopiladi va guruhlardan "
+                "o'chiriladi. Keyin yana shofyor bo'lish mumkin.",
+                reply_markup=kb.role_confirm_kb(),
+            )
+        else:
+            await state.clear()
+            await driver.begin_trip(cb.message, state, user_id=uid, from_profile=True)
+        await cb.answer()
+        return
+    if action == "role_no":
+        await cb.message.edit_text("↩️ Bekor qilindi.")
+        await cb.answer()
+        return
+    if action == "role_yes":
+        if u["is_driver"]:
+            closed = await db.close_driver_trips(uid)
+            for trip_id in closed:
+                await texts.delete_group_posts(cb.bot, trip_id)
+            await db.set_is_driver(uid, False)
+        await state.clear()
+        await cb.message.edit_text("✅ Endi siz <b>mijoz</b>siz.")
+        await cb.message.answer("Asosiy menyu 👇", reply_markup=kb.main_menu())
+        await show_profile(cb.message, uid)
+        await cb.answer()
+        return
+
     prompts = {
         "name": (Profile.name, "✏️ Yangi ismingizni yozing:", kb.cancel_kb()),
         "phone": (Profile.phone, "📞 Yangi telefon raqamingizni yozing yoki tugma bilan yuboring:", kb.phone_kb()),

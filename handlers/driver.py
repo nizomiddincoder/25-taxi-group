@@ -17,16 +17,35 @@ router = Router()
 router.message.filter(F.chat.type == "private")
 
 
-async def begin_trip(message: Message, state: FSMContext) -> None:
-    user = await db.get_user(message.from_user.id)
-    if not user or not user["is_driver"]:
-        await state.set_state(DriverReg.name)
+async def begin_trip(
+    message: Message,
+    state: FSMContext,
+    user_id: int | None = None,
+    from_profile: bool = False,
+) -> None:
+    """E'lon berish. Shofyor bo'lmasa: yangi bo'lsa to'liq ro'yxat; mijoz sifatida allaqachon
+    ro'yxatdan o'tgan bo'lsa, ism/telefon tayyor, faqat mashina so'raladi (rolni o'zgartirish)."""
+    uid = user_id or message.from_user.id
+    user = await db.get_user(uid)
+    if user and user["is_driver"]:
+        await _ask_from(message, state)
+        return
+    if user and user["name"] and user["phone"]:
+        await state.update_data(
+            name=user["name"], phone=user["phone"], phone2=user["phone2"], from_profile=from_profile
+        )
+        await state.set_state(DriverReg.car)
         await message.answer(
-            "Shofyor sifatida ro'yxatdan o'tamiz.\n\nIsmingizni yozing:",
+            "🚖 <b>Shofyor bo'lish.</b> Ism va telefoningiz tayyor.\n\n"
+            "🚘 Mashinangiz markasi va raqami? (masalan: Nexia 3, 01 A 123 BC)",
             reply_markup=kb.cancel_kb(),
         )
         return
-    await _ask_from(message, state)
+    await state.set_state(DriverReg.name)
+    await message.answer(
+        "Shofyor sifatida ro'yxatdan o'tamiz.\n\nIsmingizni yozing:",
+        reply_markup=kb.cancel_kb(),
+    )
 
 
 async def _ask_from(message: Message, state: FSMContext) -> None:
@@ -91,6 +110,13 @@ async def reg_car(message: Message, state: FSMContext):
     await db.save_driver(
         u.id, u.username, data["name"], data["phone"], message.text.strip()[:60], data.get("phone2")
     )
+    if data.get("from_profile"):  # Profilim orqali rol o'zgartirildi
+        await state.clear()
+        await message.answer(
+            "✅ Endi siz <b>shofyor</b>siz. E'lon berish uchun menyudagi tugmani bosing.",
+            reply_markup=kb.main_menu(),
+        )
+        return
     await message.answer("✅ Ro'yxatdan o'tdingiz!")
     await _ask_from(message, state)
 

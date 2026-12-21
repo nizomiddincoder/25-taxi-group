@@ -12,7 +12,6 @@ import config
 import db
 import kb
 import texts
-import translit
 from texts import e
 
 log = logging.getLogger(__name__)
@@ -118,11 +117,8 @@ async def moderate(message: Message, bot: Bot):
         if row and row["phone"]:
             header += f"\n📞 <b>{texts.phones(row)}</b>"
         body_src = (message.text if message.content_type == ContentType.TEXT else message.caption) or ""
-        if body_src:  # matn lotin va kirill harfida, qalin
-            lat, cyr = translit.both(body_src[:1500])
-            header += f"\n{texts.LINE}\n🔤 <b>Lotin:</b>\n<b>{e(lat)}</b>"
-            if lat.strip() != cyr.strip():
-                header += f"\n\n🔠 <b>Кирилл:</b>\n<b>{e(cyr)}</b>"
+        if body_src:  # mijoz qanday yozgan bo'lsa, aynan shunday (tarjimasiz), qalin
+            header += f"\n{texts.LINE}\n💬 <b>{e(body_src[:3500])}</b>"
         header_tail = "\n\n↩️ <i>Javob yozish uchun shu xabarga reply qiling.</i>"
         try:
             if message.content_type == ContentType.TEXT:

@@ -103,6 +103,15 @@ def profile_kb(is_driver: bool, has_profile: bool) -> InlineKeyboardMarkup:
         rows.append([_b("➕ Qo'shimcha raqam", GREEN, callback_data="pf:phone2")])
         if is_driver:
             rows.append([_b("🚘 Mashina", BLUE, callback_data="pf:car")])
+        rows.append(
+            [
+                _b(
+                    "🙋 Mijoz bo'lish" if is_driver else "🚖 Shofyor bo'lish",
+                    RED if is_driver else GREEN,
+                    callback_data="pf:role",
+                )
+            ]
+        )
     rows.append(
         [
             _b("🔤 Lotin", GREEN, callback_data="pf:lang:lat"),
@@ -110,6 +119,17 @@ def profile_kb(is_driver: bool, has_profile: bool) -> InlineKeyboardMarkup:
         ]
     )
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def role_confirm_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                _b("✅ Ha, mijoz bo'laman", RED, callback_data="pf:role_yes"),
+                _b("↩️ Yo'q", GREEN, callback_data="pf:role_no"),
+            ]
+        ]
+    )
 
 
 def people_kb(max_n: int = 4) -> ReplyKeyboardMarkup:

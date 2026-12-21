@@ -8,7 +8,6 @@ from aiogram.exceptions import TelegramBadRequest
 import config
 import db
 import kb
-import translit
 
 log = logging.getLogger(__name__)
 
@@ -120,12 +119,9 @@ async def delete_group_posts(bot: Bot, trip_id: int) -> None:
 LINE = "━━━━━━━━━━━━━━━"
 
 
-def bold_both(text: str, indent: str = "      ") -> str:
-    """Matnni qalin qilib, avval lotin, keyin kirill harfida beradi (bir xil bo'lsa bir marta)."""
-    lat, cyr = translit.both(text)
-    if lat.strip() == cyr.strip():
-        return f"<b>{e(lat)}</b>"
-    return f"<b>{e(lat)}</b>\n{indent}<b>{e(cyr)}</b>"
+def bold_both(text: str) -> str:
+    """Mijoz yozgan matnni aynan o'zidek (lotin yoki kirill, tarjimasiz), qalin qilib beradi."""
+    return f"<b>{e(text)}</b>"
 
 
 async def notify_admin_order(bot: Bot, order_id: int) -> None:

@@ -50,6 +50,8 @@ copy .env.example .env   # so'ng .env ni tahrirlang
   "qayerdan" so'raladi. Shofyor ham bir marta ro'yxatdan o'tadi.
 - **Qo'shimcha telefon:** ro'yxatdan o'tishda (ixtiyoriy) yoki `👤 Profilim` → `➕ Qo'shimcha raqam`.
   Ikkala raqam e'londa, admin va shofyor/mijoz xabarlarida ko'rsatiladi.
+- **Rolni o'zgartirish:** `👤 Profilim` → `🚖 Shofyor bo'lish` (faqat mashina so'raladi) yoki `🙋 Mijoz bo'lish`
+  (faol e'lonlar yopilib, guruhlardan o'chiriladi). Mijoz "E'lon berish" ni bossa ham shofyor bo'lish boshlanadi.
 - **Profilim:** ism, telefon, qo'shimcha raqam, mashina (shofyor), til: hammasini o'zgartirish mumkin.
 - **Admin paneli:** admin guruhida `/admin` → ochiq buyurtmalar, statistika, shofyorlar (bloklash),
   bloklanganlar (blokdan chiqarish).
