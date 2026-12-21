@@ -116,7 +116,7 @@ async def moderate(message: Message, bot: Bot):
             f"👤 <b>Mijoz:</b> {texts.user_link(u.id, u.full_name, u.username)}"
         )
         if row and row["phone"]:
-            header += f"\n📞 <b>{e(row['phone'])}</b>"
+            header += f"\n📞 <b>{texts.phones(row)}</b>"
         body_src = (message.text if message.content_type == ContentType.TEXT else message.caption) or ""
         if body_src:  # matn lotin va kirill harfida, qalin
             lat, cyr = translit.both(body_src[:1500])

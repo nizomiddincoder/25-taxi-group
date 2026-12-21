@@ -1,9 +1,14 @@
 from aiogram.fsm.state import State, StatesGroup
 
 
+class LangChoose(StatesGroup):
+    choose = State()
+
+
 class DriverReg(StatesGroup):
     name = State()
     phone = State()
+    phone2 = State()
     car = State()
 
 
@@ -18,6 +23,7 @@ class TripForm(StatesGroup):
 class ClientReg(StatesGroup):
     name = State()
     phone = State()
+    phone2 = State()
 
 
 class OrderForm(StatesGroup):
@@ -30,3 +36,9 @@ class OrderForm(StatesGroup):
 class TripOrder(StatesGroup):
     people = State()
 
+
+class Profile(StatesGroup):
+    name = State()
+    phone = State()
+    phone2 = State()
+    car = State()

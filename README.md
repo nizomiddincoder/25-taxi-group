@@ -44,6 +44,13 @@ copy .env.example .env   # so'ng .env ni tahrirlang
 - **Guruhga yozilgan xabarlar:** adminlardan boshqa kim yozsa, xabar adminga yuboriladi va guruhdan
   o'chiriladi (guruhda 15 soniyalik "adminga yuborildi" izohi chiqadi). Shofyorlarning erkin xabarlari
   o'chiriladi, ular e'lonni faqat bot orqali beradi.
+- **Til (lotin / kirill):** birinchi `/start` da foydalanuvchi tilni tanlaydi, keyin qayta so'ralmaydi.
+  Bot shu foydalanuvchiga butun matn va tugmalarni tanlangan yozuvda yuboradi. `👤 Profilim` dan o'zgartiriladi.
+- **Qayta so'ramaydi:** ism va telefon bir marta olinadi; keyingi buyurtmalarda to'g'ridan-to'g'ri
+  "qayerdan" so'raladi. Shofyor ham bir marta ro'yxatdan o'tadi.
+- **Qo'shimcha telefon:** ro'yxatdan o'tishda (ixtiyoriy) yoki `👤 Profilim` → `➕ Qo'shimcha raqam`.
+  Ikkala raqam e'londa, admin va shofyor/mijoz xabarlarida ko'rsatiladi.
+- **Profilim:** ism, telefon, qo'shimcha raqam, mashina (shofyor), til: hammasini o'zgartirish mumkin.
 - **Admin paneli:** admin guruhida `/admin` → ochiq buyurtmalar, statistika, shofyorlar (bloklash),
   bloklanganlar (blokdan chiqarish).
 - **Shofyor biriktirish:** mustaqil buyurtmada `🚖 Shofyor biriktirish` → shofyorni tanlang; shofyorga

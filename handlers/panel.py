@@ -85,7 +85,7 @@ async def panel_orders(cb: CallbackQuery):
         c = await db.get_user(o["client_id"])
         lines.append(
             f"#{o['id']} {e(o['from_place'])} → {e(o['to_place'])}, {e(o['depart'])}, "
-            f"{o['people']} kishi\n   👤 {e(c['name'] if c else '?')} {e(c['phone'] if c else '')} "
+            f"{o['people']} kishi\n   👤 {e(c['name'] if c else '?')} {texts.phones(c) if c else ''} "
             f"— {ORDER_STATUS.get(o['status'], o['status'])}"
         )
     await cb.message.answer("\n".join(lines)[:4000])
@@ -104,7 +104,7 @@ async def panel_drivers(cb: CallbackQuery):
         return
     lines = ["🚖 <b>Shofyorlar</b> (bloklash uchun tugmani bosing)\n"]
     for d in drivers:
-        lines.append(f"👤 {e(d['name'])} — {e(d['phone'])} — {e(d['car'])}")
+        lines.append(f"👤 {e(d['name'])} — {texts.phones(d)} — {e(d['car'])}")
     await cb.message.answer("\n".join(lines)[:4000], reply_markup=kb.drivers_block_kb(drivers))
     await cb.answer()
 
@@ -232,18 +232,18 @@ async def assign_set(cb: CallbackQuery, bot: Bot):
         f"🕒 {texts.bold_both(o['depart'])}\n"
         f"👥 <b>{o['people']} kishi</b>\n{texts.LINE}\n"
         f"👤 {texts.user_link(client['tg_id'], client['name'], client['username'])}\n"
-        f"📞 <b>{e(client['phone'])}</b>",
+        f"📞 <b>{texts.phones(client)}</b>",
     )
     to_client = await _try_send(
         bot,
         client["tg_id"],
         f"🚖 <b>Buyurtmangizga shofyor biriktirildi</b>\n"
-        f"👤 {e(driver['name'])}\n🚘 {e(driver['car'])}\n📞 {e(driver['phone'])}",
+        f"👤 {e(driver['name'])}\n🚘 {e(driver['car'])}\n📞 {texts.phones(driver)}",
     )
     await cb.message.edit_text(
         cb.message.html_text
         + f"\n\n🚖 <b>Biriktirildi:</b> {texts.user_link(driver['tg_id'], driver['name'], driver['username'])}, "
-        f"{e(driver['phone'])}\n(shofyorga: {_ok(to_driver)}, mijozga: {_ok(to_client)})",
+        f"{texts.phones(driver)}\n(shofyorga: {_ok(to_driver)}, mijozga: {_ok(to_client)})",
         reply_markup=kb.admin_order_next_kb(order_id, with_assign=False),
     )
     await cb.answer("Biriktirildi")

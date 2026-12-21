@@ -41,6 +41,10 @@ async def begin_order(message: Message, state: FSMContext) -> None:
 # ---------- ism va telefon ----------
 async def _ask_contact(message: Message, state: FSMContext) -> None:
     user = await db.get_user(message.from_user.id)
+    if user and user["name"] and user["phone"]:
+        # avval ro'yxatdan o'tgan: ism va telefonni qayta so'ramaymiz
+        await _continue(message, state)
+        return
     if not user or not user["name"]:
         await state.set_state(ClientReg.name)
         await message.answer(
@@ -48,7 +52,29 @@ async def _ask_contact(message: Message, state: FSMContext) -> None:
             reply_markup=kb.name_kb(message.from_user.full_name),
         )
         return
-    await _ask_phone(message, state, user["phone"])
+    await _ask_phone(message, state, None)
+
+
+async def _continue(message: Message, state: FSMContext) -> None:
+    """Ism/telefon tayyor bo'lgach: e'londan buyurtma yoki mustaqil buyurtma qadamiga o'tish."""
+    data = await state.get_data()
+    trip_id = data.get("trip_id")
+    if trip_id:
+        trip = await db.get_trip(trip_id)
+        if not trip or trip["status"] != "approved":
+            await state.clear()
+            await message.answer(
+                "😔 Bu e'lon yopilgan yoki o'rinlar tugagan.", reply_markup=kb.main_menu()
+            )
+            return
+        await state.set_state(TripOrder.people)
+        await message.answer(
+            f"👥 Necha kishi borasiz? (bo'sh o'rin: {trip['seats_left']})",
+            reply_markup=kb.people_kb(trip["seats_left"]),
+        )
+    else:
+        await state.set_state(OrderForm.from_place)
+        await message.answer("📍 Qayerdan ketasiz?", reply_markup=kb.cancel_kb())
 
 
 async def _ask_phone(message: Message, state: FSMContext, saved: str | None) -> None:
@@ -86,23 +112,25 @@ async def reg_phone(message: Message, state: FSMContext):
     name = data.get("name") or (user["name"] if user else None) or u.full_name
     await db.save_client(u.id, u.username, name, phone)
 
-    trip_id = data.get("trip_id")
-    if trip_id:
-        trip = await db.get_trip(trip_id)
-        if not trip or trip["status"] != "approved":
-            await state.clear()
-            await message.answer(
-                "😔 Bu e'lon yopilgan yoki o'rinlar tugagan.", reply_markup=kb.main_menu()
-            )
-            return
-        await state.set_state(TripOrder.people)
-        await message.answer(
-            f"👥 Necha kishi borasiz? (bo'sh o'rin: {trip['seats_left']})",
-            reply_markup=kb.people_kb(trip["seats_left"]),
+    await state.set_state(ClientReg.phone2)
+    await message.answer(
+        "➕ Qo'shimcha telefon raqamingiz bormi? (ixtiyoriy)\n"
+        "Yozing yoki o'tkazib yuboring. Keyinroq Profilim bo'limidan ham qo'shish mumkin.",
+        reply_markup=kb.phone2_kb(),
+    )
+
+
+@router.message(ClientReg.phone2)
+async def reg_phone2(message: Message, state: FSMContext):
+    if not kb.is_btn(message.text, kb.BTN_SKIP):
+        phone2 = texts.parse_phone(
+            message.contact.phone_number if message.contact else (message.text or "")
         )
-    else:
-        await state.set_state(OrderForm.from_place)
-        await message.answer("📍 Qayerdan ketasiz?", reply_markup=kb.cancel_kb())
+        if not phone2:
+            await message.answer("Raqam noto'g'ri. Masalan: 90 123 45 67 yoki o'tkazib yuboring.")
+            return
+        await db.update_user_field(message.from_user.id, "phone2", phone2)
+    await _continue(message, state)
 
 
 # ---------- e'londan buyurtma ----------
@@ -148,7 +176,7 @@ async def trip_people(message: Message, state: FSMContext, bot: Bot):
             f"🆕 <b>E'loningizga buyurtma!</b> (#{trip_id})\n"
             f"📍 {e(trip['from_place'])} → {e(trip['to_place'])}, {e(trip['depart'])}\n"
             f"👤 {texts.user_link(client['tg_id'], client['name'], client['username'])}\n"
-            f"📞 {e(client['phone'])}\n👥 {n} kishi\n"
+            f"📞 {texts.phones(client)}\n👥 {n} kishi\n"
             f"Qolgan o'rin: {trip['seats_left']}",
         )
     except Exception:

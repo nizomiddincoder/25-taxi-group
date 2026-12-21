@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS users (
     username   TEXT,
     name       TEXT,
     phone      TEXT,
+    phone2     TEXT,
     is_driver  INTEGER NOT NULL DEFAULT 0,
     car        TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -44,6 +45,10 @@ CREATE TABLE IF NOT EXISTS orders (
     driver_id  INTEGER,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS langs (
+    tg_id INTEGER PRIMARY KEY,
+    lang  TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS blocked_users (
     tg_id      INTEGER PRIMARY KEY,
     name       TEXT,
@@ -69,6 +74,9 @@ async def init():
         # eski bazalar uchun: orders.driver_id ustunini qo'shish
         cur = await db.execute("PRAGMA table_info(orders)")
         cols = {r["name"] for r in await cur.fetchall()}
+        cur = await db.execute("PRAGMA table_info(users)")
+        if "phone2" not in {r["name"] for r in await cur.fetchall()}:
+            await db.execute("ALTER TABLE users ADD COLUMN phone2 TEXT")
         if "driver_id" not in cols:
             await db.execute("ALTER TABLE orders ADD COLUMN driver_id INTEGER")
         await db.commit()
@@ -119,15 +127,38 @@ async def save_client(tg_id: int, username: str | None, name: str, phone: str):
     )
 
 
-async def save_driver(tg_id: int, username: str | None, name: str, phone: str, car: str):
+async def save_driver(
+    tg_id: int, username: str | None, name: str, phone: str, car: str, phone2: str | None = None
+):
     await _exec(
-        """INSERT INTO users (tg_id, username, name, phone, is_driver, car)
-           VALUES (?,?,?,?,1,?)
+        """INSERT INTO users (tg_id, username, name, phone, phone2, is_driver, car)
+           VALUES (?,?,?,?,?,1,?)
            ON CONFLICT(tg_id) DO UPDATE SET username=excluded.username,
-               name=excluded.name, phone=excluded.phone, is_driver=1, car=excluded.car""",
-        (tg_id, username, name, phone, car),
+               name=excluded.name, phone=excluded.phone,
+               phone2=COALESCE(excluded.phone2, users.phone2),
+               is_driver=1, car=excluded.car""",
+        (tg_id, username, name, phone, phone2, car),
     )
 
+
+async def update_user_field(tg_id: int, field: str, value: str | None):
+    if field not in {"name", "phone", "phone2", "car"}:
+        raise ValueError(field)
+    await _exec(f"UPDATE users SET {field}=? WHERE tg_id=?", (value, tg_id))
+
+
+# ---------- til (lotin / kirill) ----------
+async def get_lang_opt(tg_id: int) -> str | None:
+    r = await _one("SELECT lang FROM langs WHERE tg_id=?", (tg_id,))
+    return r["lang"] if r else None
+
+
+async def get_lang(tg_id: int) -> str:
+    return await get_lang_opt(tg_id) or "lat"
+
+
+async def set_lang(tg_id: int, lang: str):
+    await _exec("INSERT OR REPLACE INTO langs (tg_id, lang) VALUES (?,?)", (tg_id, lang))
 
 # ---------- trips ----------
 async def create_trip(driver_id, from_place, to_place, depart, seats, note) -> int:

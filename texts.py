@@ -41,6 +41,14 @@ def user_link(tg_id: int, name: str, username: str | None = None) -> str:
     return s
 
 
+def phones(u) -> str:
+    """Asosiy va qo'shimcha telefon (HTML-xavfsiz): '+998.. | +998..'"""
+    parts = [u["phone"]] if u["phone"] else []
+    if "phone2" in u.keys() and u["phone2"]:
+        parts.append(u["phone2"])
+    return " | ".join(e(x) for x in parts)
+
+
 def trip_text(t, driver, with_id: bool = False) -> str:
     head = f"🚖 <b>{e(t['from_place'])} → {e(t['to_place'])}</b>"
     if with_id:
@@ -54,7 +62,7 @@ def trip_text(t, driver, with_id: bool = False) -> str:
         if driver["car"]:
             lines.append(f"🚘 Mashina: {e(driver['car'])}")
         lines.append(f"👤 Shofyor: {e(driver['name'])}")
-        lines.append(f"📞 Telefon: {e(driver['phone'])}")
+        lines.append(f"📞 Telefon: {phones(driver)}")
     if t["note"]:
         lines.append(f"💬 {e(t['note'])}")
     if t["status"] != "approved":
@@ -133,14 +141,14 @@ async def notify_admin_order(bot: Bot, order_id: int) -> None:
         f"👥 <b>{o['people']} kishi</b>",
         LINE,
         f"👤 <b>Mijoz:</b> {user_link(client['tg_id'], client['name'], client['username'])}",
-        f"📞 <b>{e(client['phone'])}</b>",
+        f"📞 <b>{phones(client)}</b>",
         "📌 <b>E'londan buyurtma</b>" if trip else "📌 <b>Mustaqil buyurtma</b>",
     ]
     if trip:
         d = await db.get_user(trip["driver_id"])
         lines.append(
             f"🚖 <b>Shofyor (e'lon #{trip['id']}):</b> "
-            f"{user_link(d['tg_id'], d['name'], d['username'])}, <b>{e(d['phone'])}</b>"
+            f"{user_link(d['tg_id'], d['name'], d['username'])}, <b>{phones(d)}</b>"
         )
     lines.append("\n↩️ <i>Mijozga javob yozish uchun shu xabarga reply qiling.</i>")
     await send_admin(

@@ -59,6 +59,24 @@ async def reg_phone(message: Message, state: FSMContext):
             )
             return
     await state.update_data(phone=phone)
+    await state.set_state(DriverReg.phone2)
+    await message.answer(
+        "➕ Qo'shimcha telefon raqamingiz bormi? (ixtiyoriy)\n"
+        "Yozing yoki o'tkazib yuboring. Keyinroq Profilim bo'limidan ham qo'shish mumkin.",
+        reply_markup=kb.phone2_kb(),
+    )
+
+
+@router.message(DriverReg.phone2)
+async def reg_phone2(message: Message, state: FSMContext):
+    if not kb.is_btn(message.text, kb.BTN_SKIP):
+        phone2 = texts.parse_phone(
+            message.contact.phone_number if message.contact else (message.text or "")
+        )
+        if not phone2:
+            await message.answer("Raqam noto'g'ri. Masalan: 90 123 45 67 yoki o'tkazib yuboring.")
+            return
+        await state.update_data(phone2=phone2)
     await state.set_state(DriverReg.car)
     await message.answer(
         "🚘 Mashinangiz markasi va raqami? (masalan: Nexia 3, 01 A 123 BC)",
@@ -70,7 +88,9 @@ async def reg_phone(message: Message, state: FSMContext):
 async def reg_car(message: Message, state: FSMContext):
     data = await state.get_data()
     u = message.from_user
-    await db.save_driver(u.id, u.username, data["name"], data["phone"], message.text.strip()[:60])
+    await db.save_driver(
+        u.id, u.username, data["name"], data["phone"], message.text.strip()[:60], data.get("phone2")
+    )
     await message.answer("✅ Ro'yxatdan o'tdingiz!")
     await _ask_from(message, state)
 
@@ -113,7 +133,7 @@ async def trip_seats(message: Message, state: FSMContext):
 
 @router.message(TripForm.note, F.text)
 async def trip_note(message: Message, state: FSMContext, bot: Bot):
-    note = "" if message.text == kb.BTN_SKIP else message.text.strip()[:200]
+    note = "" if kb.is_btn(message.text, kb.BTN_SKIP) else message.text.strip()[:200]
     d = await state.get_data()
     await state.clear()
     trip_id = await db.create_trip(

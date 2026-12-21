@@ -126,3 +126,17 @@ def both(text: str) -> tuple[str, str]:
             lat_parts.append(tok)
             cyr_parts.append(to_cyr(tok))
     return "".join(lat_parts), "".join(cyr_parts)
+
+
+# Telegram HTML ichida faqat oddiy matnni o'giradi (teg, entity, @username, havolalar tegilmaydi)
+_PROTECT = re.compile(r"(<[^>]*>|&[#a-zA-Z0-9]+;|@\w+|https?://\S+)")
+
+
+def html_to_cyr(text: str) -> str:
+    out = []
+    for part in _PROTECT.split(text or ""):
+        if _PROTECT.fullmatch(part or ""):
+            out.append(part)
+        else:
+            out.append(to_cyr(part))
+    return "".join(out)

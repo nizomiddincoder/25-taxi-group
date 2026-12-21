@@ -16,6 +16,21 @@ BTN_MY = "📋 E'lonlarim"
 BTN_CANCEL = "❌ Bekor qilish"
 BTN_PHONE = "📱 Raqamni yuborish"
 BTN_SKIP = "➡️ O'tkazib yuborish"
+BTN_PROFILE = "👤 Profilim"
+BTN_REMOVE = "🗑 Raqamni o'chirish"
+BTN_LAT = "🇺🇿 O'zbekcha (lotin)"
+BTN_CYR = "🇺🇿 Ўзбекча (кирилл)"
+
+
+def variants(btn: str) -> list[str]:
+    """Tugma matni lotinda va kirillda (kirill tanlagan foydalanuvchi shuni yuboradi)."""
+    import translit
+
+    return [btn, translit.to_cyr(btn)]
+
+
+def is_btn(text: str | None, btn: str) -> bool:
+    return bool(text) and text in variants(btn)
 
 
 def _b(text: str, style: str | None = None, **kw) -> InlineKeyboardButton:
@@ -32,6 +47,7 @@ def main_menu() -> ReplyKeyboardMarkup:
         keyboard=[
             [_k(BTN_ORDER, GREEN)],
             [_k(BTN_TRIP, BLUE), _k(BTN_MY, BLUE)],
+            [_k(BTN_PROFILE, BLUE)],
         ],
         resize_keyboard=True,
     )
@@ -60,6 +76,40 @@ def name_kb(name: str) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[[_k(name[:60], GREEN)], [_k(BTN_CANCEL, RED)]], resize_keyboard=True
     )
+
+
+def lang_kb() -> ReplyKeyboardMarkup:
+    """Til tanlash (har ikki yozuvda yozilgan, o'zgarmaydi)."""
+    return ReplyKeyboardMarkup(
+        keyboard=[[_k(BTN_LAT, GREEN)], [_k(BTN_CYR, GREEN)]], resize_keyboard=True
+    )
+
+
+def phone2_kb(allow_remove: bool = False) -> ReplyKeyboardMarkup:
+    rows = [[_k(BTN_SKIP, BLUE)]] if not allow_remove else [[_k(BTN_REMOVE, RED)]]
+    rows.append([_k(BTN_CANCEL, RED)])
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+
+
+def profile_kb(is_driver: bool, has_profile: bool) -> InlineKeyboardMarkup:
+    rows = []
+    if has_profile:
+        rows.append(
+            [
+                _b("✏️ Ism", BLUE, callback_data="pf:name"),
+                _b("📞 Telefon", BLUE, callback_data="pf:phone"),
+            ]
+        )
+        rows.append([_b("➕ Qo'shimcha raqam", GREEN, callback_data="pf:phone2")])
+        if is_driver:
+            rows.append([_b("🚘 Mashina", BLUE, callback_data="pf:car")])
+    rows.append(
+        [
+            _b("🔤 Lotin", GREEN, callback_data="pf:lang:lat"),
+            _b("🔠 Кирилл", GREEN, callback_data="pf:lang:cyr"),
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def people_kb(max_n: int = 4) -> ReplyKeyboardMarkup:
