@@ -1,0 +1,132 @@
+import html
+import logging
+import re
+
+from aiogram import Bot
+from aiogram.exceptions import TelegramBadRequest
+
+import config
+import db
+import kb
+
+log = logging.getLogger(__name__)
+
+STATUS_LABEL = {
+    "pending": "⏳ Admin tasdig'i kutilmoqda",
+    "approved": "🟢 Faol",
+    "rejected": "❌ Rad etildi",
+    "full": "✅ To'ldi",
+    "closed": "🔒 Yopilgan",
+}
+
+
+def e(s) -> str:
+    return html.escape(str(s if s is not None else ""), quote=False)
+
+
+def parse_phone(raw: str) -> str | None:
+    digits = re.sub(r"\D", "", raw or "")
+    if len(digits) == 9:
+        digits = "998" + digits
+    if 7 <= len(digits) <= 15:  # istalgan telefon raqam (boshqa davlat ham)
+        return "+" + digits
+    return None
+
+
+def user_link(tg_id: int, name: str, username: str | None = None) -> str:
+    s = f'<a href="tg://user?id={tg_id}">{e(name)}</a>'
+    if username:
+        s += f" (@{e(username)})"
+    return s
+
+
+def trip_text(t, driver, with_id: bool = False) -> str:
+    head = f"🚖 <b>{e(t['from_place'])} → {e(t['to_place'])}</b>"
+    if with_id:
+        head += f"  <i>#{t['id']}</i>"
+    lines = [
+        head,
+        f"🕒 Vaqt: <b>{e(t['depart'])}</b>",
+        f"👥 Bo'sh o'rin: <b>{t['seats_left']}</b> / {t['seats_total']}",
+    ]
+    if driver:
+        if driver["car"]:
+            lines.append(f"🚘 Mashina: {e(driver['car'])}")
+        lines.append(f"👤 Shofyor: {e(driver['name'])}")
+        lines.append(f"📞 Telefon: {e(driver['phone'])}")
+    if t["note"]:
+        lines.append(f"💬 {e(t['note'])}")
+    if t["status"] != "approved":
+        lines.append(f"\n<b>{STATUS_LABEL.get(t['status'], t['status'])}</b>")
+    return "\n".join(lines)
+
+
+async def publish_trip(bot: Bot, trip_id: int) -> int:
+    """E'lonni barcha asosiy guruhlarga chiqaradi. Nechta guruhga yetganini qaytaradi."""
+    t = await db.get_trip(trip_id)
+    driver = await db.get_user(t["driver_id"])
+    sent = 0
+    for chat_id in config.MAIN_GROUP_IDS:
+        try:
+            msg = await bot.send_message(
+                chat_id, trip_text(t, driver), reply_markup=kb.trip_post_kb(trip_id)
+            )
+            await db.add_trip_post(trip_id, chat_id, msg.message_id)
+            sent += 1
+        except Exception:
+            log.exception("E'lon guruhga chiqmadi: %s (bot u yerda adminmi?)", chat_id)
+    return sent
+
+
+async def refresh_group_post(bot: Bot, trip_id: int) -> None:
+    """Barcha guruhlardagi e'lonni (o'rin soni / holat) yangilaydi."""
+    t = await db.get_trip(trip_id)
+    if not t:
+        return
+    driver = await db.get_user(t["driver_id"])
+    markup = kb.trip_post_kb(trip_id) if t["status"] == "approved" else None
+    for p in await db.trip_posts(trip_id):
+        try:
+            await bot.edit_message_text(
+                trip_text(t, driver),
+                chat_id=p["chat_id"],
+                message_id=p["message_id"],
+                reply_markup=markup,
+            )
+        except TelegramBadRequest as ex:
+            if "not modified" not in str(ex):
+                log.warning("E'lonni yangilab bo'lmadi: %s", ex)
+
+
+async def delete_group_posts(bot: Bot, trip_id: int) -> None:
+    """E'lonni barcha guruhlardan o'chiradi (bo'lmasa 'Yopilgan' deb belgilaydi)."""
+    for p in await db.trip_posts(trip_id):
+        try:
+            await bot.delete_message(p["chat_id"], p["message_id"])
+        except Exception:
+            await refresh_group_post(bot, trip_id)
+            return
+
+
+async def notify_admin_order(bot: Bot, order_id: int) -> None:
+    o = await db.get_order(order_id)
+    client = await db.get_user(o["client_id"])
+    lines = [f"🆕 <b>Yangi buyurtma #{o['id']}</b>"]
+    trip = await db.get_trip(o["trip_id"]) if o["trip_id"] else None
+    lines.append("Turi: <b>E'londan buyurtma</b>" if trip else "Turi: <b>Mustaqil buyurtma</b>")
+    lines += [
+        f"👤 Mijoz: {user_link(client['tg_id'], client['name'], client['username'])}",
+        f"📞 Telefon: {e(client['phone'])}",
+        f"📍 Yo'nalish: <b>{e(o['from_place'])} → {e(o['to_place'])}</b>",
+        f"🕒 Vaqt: {e(o['depart'])}",
+        f"👥 Odam soni: {o['people']}",
+    ]
+    if trip:
+        d = await db.get_user(trip["driver_id"])
+        lines.append(
+            f"\n📢 Shofyor e'loni #{trip['id']}: {user_link(d['tg_id'], d['name'], d['username'])}, "
+            f"{e(d['phone'])}"
+        )
+    await bot.send_message(
+        config.ADMIN_GROUP_ID, "\n".join(lines), reply_markup=kb.admin_order_kb(order_id)
+    )
