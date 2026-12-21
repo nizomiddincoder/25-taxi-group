@@ -44,6 +44,16 @@ copy .env.example .env   # so'ng .env ni tahrirlang
 - **Guruhga yozilgan xabarlar:** adminlardan boshqa kim yozsa, xabar adminga yuboriladi va guruhdan
   o'chiriladi (guruhda 15 soniyalik "adminga yuborildi" izohi chiqadi). Shofyorlarning erkin xabarlari
   o'chiriladi, ular e'lonni faqat bot orqali beradi.
+- **Admin paneli:** admin guruhida `/admin` → ochiq buyurtmalar, statistika, shofyorlar (bloklash),
+  bloklanganlar (blokdan chiqarish).
+- **Shofyor biriktirish:** mustaqil buyurtmada `🚖 Shofyor biriktirish` → shofyorni tanlang; shofyorga
+  mijoz ma'lumoti, mijozga shofyor ma'lumoti yuboriladi. Keyin `✅ Bajarildi` / `❌ Bekor qilish`
+  (e'londan buyurtma bekor qilinsa, o'rinlar e'longa qaytadi).
+- **Mijozga javob:** admin guruhidagi mijoz/buyurtma xabariga **reply** qilib yozing: bot mijozga yetkazadi
+  (mijoz botni bir marta ochgan bo'lishi kerak). Yetgan bo'lsa 👍 qo'yiladi.
+- **Bloklash:** `🚫 Bloklash` tugmasi. Bloklangan odamning guruhdagi xabari jimgina o'chiriladi, botdan
+  foydalana olmaydi; bloklangan shofyorning faol e'lonlari guruhlardan olib tashlanadi.
+- **Tugma ranglari:** yashil (asosiy amal), ko'k (ikkinchi darajali), qizil (bekor/o'chirish/bloklash).
 - **Muhim:** botga barcha asosiy guruhlarda **"Xabarlarni o'chirish"** huquqini bering.
   Bu qoidalar 3 ta guruhning hammasida ishlaydi; admin guruhidagi `🗑` e'lonni 3 guruhdan ham o'chiradi.
 

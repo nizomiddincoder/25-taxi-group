@@ -41,7 +41,17 @@ CREATE TABLE IF NOT EXISTS orders (
     people     INTEGER NOT NULL,
     status     TEXT NOT NULL DEFAULT 'new',
     taken_by   TEXT,
+    driver_id  INTEGER,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS blocked_users (
+    tg_id      INTEGER PRIMARY KEY,
+    name       TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS msg_links (
+    admin_msg_id INTEGER PRIMARY KEY,
+    client_id    INTEGER NOT NULL
 );
 """
 
@@ -56,6 +66,11 @@ async def init():
     db = await _conn()
     try:
         await db.executescript(SCHEMA)
+        # eski bazalar uchun: orders.driver_id ustunini qo'shish
+        cur = await db.execute("PRAGMA table_info(orders)")
+        cols = {r["name"] for r in await cur.fetchall()}
+        if "driver_id" not in cols:
+            await db.execute("ALTER TABLE orders ADD COLUMN driver_id INTEGER")
         await db.commit()
     finally:
         await db.close()
@@ -193,3 +208,107 @@ async def take_order(order_id: int, who: str) -> bool:
         (who, order_id),
     )
     return n > 0
+
+
+async def set_order_status(order_id: int, new: str, only_from: tuple[str, ...]) -> bool:
+    ph = ",".join("?" * len(only_from))
+    _, n = await _exec(
+        f"UPDATE orders SET status=? WHERE id=? AND status IN ({ph})", (new, order_id, *only_from)
+    )
+    return n > 0
+
+
+async def assign_order(order_id: int, driver_id: int) -> bool:
+    """Mustaqil buyurtmaga shofyor biriktiradi (faqat yangi/qabul qilingan holatda)."""
+    _, n = await _exec(
+        "UPDATE orders SET driver_id=?, status='assigned' "
+        "WHERE id=? AND trip_id IS NULL AND status IN ('new','taken')",
+        (driver_id, order_id),
+    )
+    return n > 0
+
+
+async def release_seats(trip_id: int, n: int):
+    """Bekor qilingan buyurtmadagi o'rinlarni e'longa qaytaradi."""
+    await _exec(
+        """UPDATE trips
+           SET seats_left = MIN(seats_total, seats_left + ?),
+               status = CASE WHEN status='full' THEN 'approved' ELSE status END
+           WHERE id=? AND status IN ('approved','full')""",
+        (n, trip_id),
+    )
+
+
+async def open_orders(limit: int = 15):
+    return await _all(
+        "SELECT * FROM orders WHERE status IN ('new','taken','assigned') ORDER BY id DESC LIMIT ?",
+        (limit,),
+    )
+
+
+# ---------- adminga yozilgan xabar -> mijoz (javob berish uchun) ----------
+async def link_msg(admin_msg_id: int, client_id: int):
+    await _exec(
+        "INSERT OR REPLACE INTO msg_links (admin_msg_id, client_id) VALUES (?,?)",
+        (admin_msg_id, client_id),
+    )
+
+
+async def linked_client(admin_msg_id: int) -> int | None:
+    r = await _one("SELECT client_id FROM msg_links WHERE admin_msg_id=?", (admin_msg_id,))
+    return r["client_id"] if r else None
+
+
+# ---------- bloklash ----------
+async def is_blocked(tg_id: int) -> bool:
+    return await _one("SELECT 1 FROM blocked_users WHERE tg_id=?", (tg_id,)) is not None
+
+
+async def block_user(tg_id: int, name: str):
+    await _exec("INSERT OR REPLACE INTO blocked_users (tg_id, name) VALUES (?,?)", (tg_id, name))
+
+
+async def unblock_user(tg_id: int) -> bool:
+    _, n = await _exec("DELETE FROM blocked_users WHERE tg_id=?", (tg_id,))
+    return n > 0
+
+
+async def list_blocked():
+    return await _all("SELECT * FROM blocked_users ORDER BY created_at DESC LIMIT 30")
+
+
+async def list_drivers(limit: int = 30):
+    return await _all(
+        "SELECT * FROM users WHERE is_driver=1 "
+        "AND tg_id NOT IN (SELECT tg_id FROM blocked_users) ORDER BY name LIMIT ?",
+        (limit,),
+    )
+
+
+async def close_driver_trips(driver_id: int) -> list[int]:
+    """Shofyorning faol e'lonlarini yopadi, ID larini qaytaradi."""
+    rows = await _all(
+        "SELECT id FROM trips WHERE driver_id=? AND status IN ('pending','approved','full')",
+        (driver_id,),
+    )
+    ids = [r["id"] for r in rows]
+    for i in ids:
+        await set_trip_status(i, "closed")
+    return ids
+
+
+async def stats() -> dict:
+    today = "date(created_at,'+5 hours') = date('now','+5 hours')"  # O'zbekiston vaqti
+    async def n(q):
+        r = await _one(q)
+        return r[0]
+    return {
+        "trips_today": await n(f"SELECT COUNT(*) FROM trips WHERE {today}"),
+        "trips_active": await n("SELECT COUNT(*) FROM trips WHERE status='approved'"),
+        "trips_pending": await n("SELECT COUNT(*) FROM trips WHERE status='pending'"),
+        "orders_today": await n(f"SELECT COUNT(*) FROM orders WHERE {today}"),
+        "orders_open": await n("SELECT COUNT(*) FROM orders WHERE status IN ('new','taken','assigned')"),
+        "orders_done": await n("SELECT COUNT(*) FROM orders WHERE status='done'"),
+        "drivers": await n("SELECT COUNT(*) FROM users WHERE is_driver=1"),
+        "blocked": await n("SELECT COUNT(*) FROM blocked_users"),
+    }

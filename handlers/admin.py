@@ -118,8 +118,9 @@ async def take_order(cb: CallbackQuery):
     if not await db.take_order(order_id, cb.from_user.full_name):
         await cb.answer("Buyurtmani allaqachon olishgan.", show_alert=True)
         return
+    order = await db.get_order(order_id)
     await cb.message.edit_text(
         cb.message.html_text + f"\n\n🙋 <b>Qabul qildi:</b> {e(cb.from_user.full_name)}",
-        reply_markup=None,
+        reply_markup=kb.admin_order_next_kb(order_id, with_assign=order["trip_id"] is None),
     )
     await cb.answer("Qabul qilindi")

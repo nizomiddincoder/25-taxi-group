@@ -65,6 +65,23 @@ async def _temp_notice(
     t.add_done_callback(_tasks.discard)
 
 
+# Ro'yxatda yo'q guruhdan xabar kelsa, logda ID ni ko'rsatadi (noto'g'ri ID ni topish uchun)
+unknown = Router()
+_KNOWN = [*config.MAIN_GROUP_IDS, config.ADMIN_GROUP_ID]
+_warned: set[int] = set()
+
+
+@unknown.message(F.chat.type.in_({"group", "supergroup"}), ~F.chat.id.in_(_KNOWN))
+async def unknown_group(message: Message):
+    if message.chat.id not in _warned:
+        _warned.add(message.chat.id)
+        log.warning(
+            "⚠️ '%s' guruhidan xabar keldi, lekin uning ID si (%s) MAIN_GROUP_IDS da yo'q: bot bu guruhga tegmaydi",
+            message.chat.title,
+            message.chat.id,
+        )
+
+
 @router.message(F.content_type.in_(USER_CONTENT))
 async def moderate(message: Message, bot: Bot):
     u = message.from_user
@@ -72,6 +89,14 @@ async def moderate(message: Message, bot: Bot):
     if message.sender_chat or not u or u.is_bot:
         return
     if await _is_group_admin(bot, message.chat.id, u.id):
+        return
+
+    # bloklanganlarning xabari jimgina o'chiriladi, adminga bormaydi
+    if await db.is_blocked(u.id):
+        try:
+            await message.delete()
+        except Exception:
+            pass
         return
 
     row = await db.get_user(u.id)
@@ -86,14 +111,19 @@ async def moderate(message: Message, bot: Bot):
         )
         if row and row["phone"]:
             header += f"\n📞 {e(row['phone'])}"
+        header_tail = "\n\n↩️ <i>Javob yozish uchun shu xabarga reply qiling.</i>"
         try:
             if message.content_type == ContentType.TEXT:
-                await bot.send_message(
-                    config.ADMIN_GROUP_ID, f"{header}\n\n{e((message.text or '')[:3500])}"
+                await texts.send_admin(
+                    bot,
+                    f"{header}\n\n{e((message.text or '')[:3500])}{header_tail}",
+                    u.id,
+                    kb.admin_client_kb(u.id),
                 )
             else:
-                await bot.send_message(config.ADMIN_GROUP_ID, header)
-                await message.copy_to(config.ADMIN_GROUP_ID)
+                await texts.send_admin(bot, header + header_tail, u.id, kb.admin_client_kb(u.id))
+                copied = await message.copy_to(config.ADMIN_GROUP_ID)
+                await db.link_msg(copied.message_id, u.id)
         except Exception:
             # adminga yetmadi: xabarni o'chirmaymiz, yo'qolib ketmasin
             log.exception("Mijoz xabarini adminga yuborib bo'lmadi")

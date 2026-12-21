@@ -127,6 +127,17 @@ async def notify_admin_order(bot: Bot, order_id: int) -> None:
             f"\n📢 Shofyor e'loni #{trip['id']}: {user_link(d['tg_id'], d['name'], d['username'])}, "
             f"{e(d['phone'])}"
         )
-    await bot.send_message(
-        config.ADMIN_GROUP_ID, "\n".join(lines), reply_markup=kb.admin_order_kb(order_id)
+    lines.append("\n↩️ <i>Mijozga javob yozish uchun shu xabarga reply qiling.</i>")
+    await send_admin(
+        bot,
+        "\n".join(lines),
+        client["tg_id"],
+        kb.admin_order_kb(order_id, client["tg_id"], with_assign=trip is None),
     )
+
+
+async def send_admin(bot: Bot, text: str, client_id: int, markup=None):
+    """Admin guruhiga yuboradi va xabarni mijozga bog'laydi (reply bilan javob berish uchun)."""
+    msg = await bot.send_message(config.ADMIN_GROUP_ID, text, reply_markup=markup)
+    await db.link_msg(msg.message_id, client_id)
+    return msg
