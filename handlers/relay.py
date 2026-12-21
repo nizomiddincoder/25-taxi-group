@@ -123,9 +123,9 @@ async def from_bot(message: Message, bot: Bot):
 async def _notice(bot: Bot, message: Message) -> None:
     u = message.from_user
     key = (message.chat.id, u.id)
-    if time.monotonic() - _last_notice.get(key, 0) < 30:
+    if time.monotonic() - _last_notice.get(message.chat.id, 0) < 20:  # guruhga ko'p izoh yig'ilmasin
         return
-    _last_notice[key] = time.monotonic()
+    _last_notice[message.chat.id] = time.monotonic()
     markup = InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -139,7 +139,8 @@ async def _notice(bot: Bot, message: Message) -> None:
     )
     msg = await bot.send_message(
         message.chat.id,
-        f"✅ {u.mention_html()}, murojaatingiz qabul qilindi. Hozir javob yozishadi.",
+        # ism oddiy matn: havola ham, @nickname ham yo'q (bosib shaxsiysiga kirib bo'lmaydi)
+        f"✅ <b>{e(u.full_name)}</b>, murojaatingiz qabul qilindi. Hozir javob yozishadi.",
         reply_markup=markup,
     )
 
@@ -169,16 +170,16 @@ async def moderate(message: Message, bot: Bot):
             pass
         return
 
-    try:
-        await _forward_to_admin(bot, message, f"GURUHDAN XABAR ({message.chat.title})")
-    except Exception:
-        log.exception("Guruh xabarini adminga yuborib bo'lmadi")
-        return  # adminga yetmadi: o'chirmaymiz, yo'qolib ketmasin
-    try:
-        await message.delete()
-    except Exception:
+    # o'chirish va adminga yuborish BIR VAQTDA (xabar guruhda bir lahza ham turmasin)
+    deleted, sent = await asyncio.gather(
+        bot.delete_message(message.chat.id, message.message_id),
+        _forward_to_admin(bot, message, f"GURUHDAN XABAR ({message.chat.title})"),
+        return_exceptions=True,
+    )
+    if isinstance(deleted, Exception):
         log.warning("Xabarni o'chirib bo'lmadi (%s): botga 'Xabarlarni o'chirish' huquqi bering", message.chat.id)
-        return
+    if isinstance(sent, Exception):
+        log.error("Guruh xabarini adminga yuborib bo'lmadi: %s", sent)
     await _notice(bot, message)
 
 
