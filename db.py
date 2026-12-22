@@ -63,8 +63,20 @@ CREATE TABLE IF NOT EXISTS ads (
     photo_id  TEXT,
     text      TEXT NOT NULL,
     enabled   INTEGER NOT NULL DEFAULT 1,
-    last_sent REAL NOT NULL DEFAULT 0
+    last_sent REAL NOT NULL DEFAULT 0,
+    image     BLOB
 );
+CREATE TABLE IF NOT EXISTS messages (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL,
+    incoming   INTEGER NOT NULL,
+    kind       TEXT NOT NULL DEFAULT 'text',
+    text       TEXT NOT NULL DEFAULT '',
+    file_id    TEXT,
+    seen       INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS messages_user ON messages (user_id, id);
 CREATE TABLE IF NOT EXISTS groups (
     chat_id INTEGER PRIMARY KEY,
     title   TEXT,
@@ -100,6 +112,9 @@ async def init():
         ):
             if col not in user_cols:
                 await db.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
+        cur = await db.execute("PRAGMA table_info(ads)")
+        if "image" not in {r["name"] for r in await cur.fetchall()}:
+            await db.execute("ALTER TABLE ads ADD COLUMN image BLOB")
         if "driver_id" not in cols:
             await db.execute("ALTER TABLE orders ADD COLUMN driver_id INTEGER")
         await db.commit()
@@ -401,9 +416,14 @@ async def list_groups():
 
 
 # ---------- reklamalar ----------
-async def add_ad(photo_id: str | None, text: str) -> int:
-    rid, _ = await _exec("INSERT INTO ads (photo_id, text) VALUES (?,?)", (photo_id, text))
+async def add_ad(image: bytes | None, text: str) -> int:
+    rid, _ = await _exec("INSERT INTO ads (image, text) VALUES (?,?)", (image, text))
     return rid
+
+
+async def set_ad_photo(ad_id: int, photo_id: str):
+    """Telegram bergan file_id: keyingi safar rasm qayta yuklanmaydi."""
+    await _exec("UPDATE ads SET photo_id=? WHERE id=?", (photo_id, ad_id))
 
 
 async def get_ad(ad_id: int):
@@ -411,7 +431,10 @@ async def get_ad(ad_id: int):
 
 
 async def list_ads():
-    return await _all("SELECT * FROM ads ORDER BY id DESC LIMIT 30")
+    return await _all(
+        "SELECT id, text, enabled, last_sent, (image IS NOT NULL OR photo_id IS NOT NULL) AS has_photo "
+        "FROM ads ORDER BY id DESC LIMIT 50"
+    )
 
 
 async def next_ad():
@@ -429,6 +452,45 @@ async def mark_ad_sent(ad_id: int, sent_at: float):
 
 async def delete_ad(ad_id: int):
     await _exec("DELETE FROM ads WHERE id=?", (ad_id,))
+
+
+# ---------- yozishma ----------
+async def add_message(user_id: int, incoming: bool, kind: str, text: str, file_id: str | None = None):
+    await _exec(
+        "INSERT INTO messages (user_id, incoming, kind, text, file_id, seen) VALUES (?,?,?,?,?,?)",
+        (user_id, int(incoming), kind, text, file_id, int(not incoming)),
+    )
+
+
+async def messages_of(user_id: int, limit: int = 200):
+    rows = await _all("SELECT * FROM messages WHERE user_id=? ORDER BY id DESC LIMIT ?", (user_id, limit))
+    return list(reversed(rows))
+
+
+async def get_message(message_id: int):
+    return await _one("SELECT * FROM messages WHERE id=?", (message_id,))
+
+
+async def mark_seen(user_id: int):
+    await _exec("UPDATE messages SET seen=1 WHERE user_id=? AND seen=0", (user_id,))
+
+
+async def unread_total() -> int:
+    r = await _one("SELECT COUNT(*) FROM messages WHERE seen=0")
+    return r[0]
+
+
+async def chat_list(limit: int = 100):
+    """Har bir odam bilan oxirgi xabar; eng yangisi tepada."""
+    return await _all(
+        """SELECT m.user_id, m.incoming, m.kind, m.text, m.created_at,
+                  u.name, u.username, u.is_driver,
+                  (SELECT COUNT(*) FROM messages x WHERE x.user_id=m.user_id AND x.seen=0) AS unread
+           FROM messages m LEFT JOIN users u ON u.tg_id=m.user_id
+           WHERE m.id IN (SELECT MAX(id) FROM messages GROUP BY user_id)
+           ORDER BY m.id DESC LIMIT ?""",
+        (limit,),
+    )
 
 
 # ---------- sozlamalar ----------

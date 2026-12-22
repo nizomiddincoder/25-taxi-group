@@ -192,12 +192,7 @@ def admin_order_next_kb(order_id: int, with_assign: bool) -> InlineKeyboardMarku
 
 def admin_client_kb(client_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                _b("👤 Kartochka", BLUE, callback_data=f"p:u:{client_id}"),
-                _b("🚫 Bloklash", RED, callback_data=f"blk:{client_id}"),
-            ]
-        ]
+        inline_keyboard=[[_b("🚫 Bloklash", RED, callback_data=f"blk:{client_id}")]]
     )
 
 

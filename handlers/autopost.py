@@ -1,13 +1,14 @@
 """Avtopost: bot yoqilgan reklamalarni asosiy guruhlarga o'zi chiqarib turadi.
 
 Har N soatda BITTA reklama chiqadi; bir nechta bo'lsa navbat bilan (eng uzoq chiqmagani birinchi).
-Reklamalar admin paneli (/admin) orqali boshqariladi.
+Reklamalar web admin panel orqali boshqariladi.
 """
 import asyncio
 import logging
 import time
 
 from aiogram import Bot
+from aiogram.types import BufferedInputFile
 
 import config
 import db
@@ -30,10 +31,15 @@ async def send_ad(bot: Bot, ad) -> int:
     await db.mark_ad_sent(ad["id"], now)
     await db.set_setting("last_post", str(now))
     sent = 0
+    file_id = ad["photo_id"]
     for chat_id in list(config.MAIN_GROUP_IDS):
         try:
-            if ad["photo_id"]:
-                await bot.send_photo(chat_id, ad["photo_id"], caption=ad["text"] or None)
+            if file_id or ad["image"]:
+                photo = file_id or BufferedInputFile(ad["image"], "reklama.jpg")
+                msg = await bot.send_photo(chat_id, photo, caption=ad["text"] or None)
+                if not file_id:
+                    file_id = msg.photo[-1].file_id
+                    await db.set_ad_photo(ad["id"], file_id)
             else:
                 await bot.send_message(chat_id, ad["text"])
             sent += 1

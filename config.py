@@ -62,6 +62,10 @@ ADMIN_GROUP_ID = _int("ADMIN_GROUP_ID")
 MAIN_GROUP_IDS = _group_ids()
 ADMIN_IDS = {int(x) for x in _get("ADMIN_IDS").split(",") if x.strip()}
 DB_PATH = _db_path()
+# web admin panel: parol bo'lmasa sayt ishga tushmaydi
+ADMIN_PASSWORD = _get("ADMIN_PASSWORD")
+WEB_HOST = _get("WEB_HOST") or "0.0.0.0"
+WEB_PORT = int(_get("PORT") or 8080)  # Railway PORT ni o'zi beradi
 # avtopost oralig'i (soat)
 POST_INTERVAL_HOURS = max(1, int(_get("POST_INTERVAL_HOURS") or 4))
 

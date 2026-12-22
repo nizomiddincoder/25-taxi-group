@@ -8,7 +8,8 @@ from aiogram.fsm.storage.memory import MemoryStorage
 
 import config
 import db
-from handlers import autopost, dashboard, relay
+import webpanel
+from handlers import autopost, groups, relay
 from middlewares import BlockMiddleware
 
 
@@ -64,7 +65,7 @@ async def main() -> None:
     )
     await db.init()
     _log_storage()
-    await dashboard.load_groups()
+    await groups.load_groups()
 
     bot = Bot(config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     me = await bot.get_me()
@@ -73,17 +74,19 @@ async def main() -> None:
     dp = Dispatcher(storage=MemoryStorage())
     dp.message.outer_middleware(BlockMiddleware())
     dp.callback_query.outer_middleware(BlockMiddleware())
-    # panel birinchi: aks holda uning reply'lari mijozga javob handleriga tushib qoladi
-    dp.include_routers(dashboard.router, relay.admin, relay.private, relay.group, relay.unknown)
+    dp.include_routers(groups.router, relay.admin, relay.private, relay.group, relay.unknown)
 
     await check_chats(bot, me.id)
     await bot.delete_webhook(drop_pending_updates=True)
     logging.info("Bot ishga tushdi: @%s", config.BOT_USERNAME)
+    site = await webpanel.start(bot)
     poster = asyncio.create_task(autopost.scheduler(bot))
     try:
         await dp.start_polling(bot)
     finally:
         poster.cancel()
+        if site:
+            await site.cleanup()
 
 
 if __name__ == "__main__":

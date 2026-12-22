@@ -81,6 +81,16 @@ def _body(message: Message) -> str:
     return ((message.text if message.content_type == ContentType.TEXT else message.caption) or "")[:3500]
 
 
+def _content(message: Message) -> tuple[str, str, str | None]:
+    """(turi, matni, file_id) — web paneldagi yozishma tarixi uchun."""
+    kind = str(message.content_type.value)
+    text = message.text or message.caption or ""
+    if message.contact:
+        text = message.contact.phone_number
+    file_id = message.photo[-1].file_id if message.photo else None
+    return kind, text[:4000], file_id
+
+
 async def _forward_to_admin(bot: Bot, message: Message, source: str) -> None:
     """Xabarni admin guruhiga yuboradi (sarlavha + kerak bo'lsa nusxa), reply uchun bog'laydi."""
     u = message.from_user
@@ -128,6 +138,7 @@ async def from_bot(message: Message, bot: Bot):
     if message.contact and message.contact.user_id == u.id:  # faqat o'zining raqami
         phone = texts.parse_phone(message.contact.phone_number)
     await db.touch_user(u.id, u.username, u.full_name, in_bot=True, phone=phone)
+    await db.add_message(u.id, True, *_content(message))
     try:
         await _forward_to_admin(bot, message, "BOTDAN XABAR")
     except Exception:
@@ -194,6 +205,7 @@ async def moderate(message: Message, bot: Bot):
         return
 
     await db.touch_user(u.id, u.username, u.full_name, in_bot=False)
+    await db.add_message(u.id, True, *_content(message))
 
     # o'chirish va adminga yuborish BIR VAQTDA (xabar guruhda bir lahza ham turmasin)
     deleted, sent = await asyncio.gather(
@@ -223,7 +235,7 @@ _warned: set[int] = set()
 async def unknown_group(message: Message):
     if message.chat.id not in _warned:
         _warned.add(message.chat.id)
-        await db.add_group(message.chat.id, message.chat.title, False)  # panelda qo'shish mumkin
+        await db.add_group(message.chat.id, message.chat.title, False)  # web panelda qo'shish mumkin
         log.warning(
             "⚠️ '%s' guruhidan xabar keldi, lekin u (%s) faol guruhlarda yo'q: bot tegmaydi",
             message.chat.title,
@@ -265,6 +277,8 @@ async def reply_to_client(message: Message, bot: Bot):
         log.exception("Javob yuborilmadi")
         await message.reply("⚠️ Xabarni yuborib bo'lmadi.")
         return
+    await db.add_message(client_id, False, *_content(message))
+    await db.mark_seen(client_id)  # admin guruhidan javob berildi
     try:
         await message.react([ReactionTypeEmoji(emoji="👍")])
     except Exception:
