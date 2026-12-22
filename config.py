@@ -62,6 +62,8 @@ ADMIN_GROUP_ID = _int("ADMIN_GROUP_ID")
 MAIN_GROUP_IDS = _group_ids()
 ADMIN_IDS = {int(x) for x in _get("ADMIN_IDS").split(",") if x.strip()}
 DB_PATH = _db_path()
+# avtopost oralig'i (soat)
+POST_INTERVAL_HOURS = max(1, int(_get("POST_INTERVAL_HOURS") or 4))
 
 # main.py ishga tushganda to'ldiriladi
 BOT_USERNAME = ""

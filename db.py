@@ -58,6 +58,22 @@ CREATE TABLE IF NOT EXISTS msg_links (
     admin_msg_id INTEGER PRIMARY KEY,
     client_id    INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS ads (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    photo_id  TEXT,
+    text      TEXT NOT NULL,
+    enabled   INTEGER NOT NULL DEFAULT 1,
+    last_sent REAL NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS groups (
+    chat_id INTEGER PRIMARY KEY,
+    title   TEXT,
+    active  INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -75,8 +91,15 @@ async def init():
         cur = await db.execute("PRAGMA table_info(orders)")
         cols = {r["name"] for r in await cur.fetchall()}
         cur = await db.execute("PRAGMA table_info(users)")
-        if "phone2" not in {r["name"] for r in await cur.fetchall()}:
-            await db.execute("ALTER TABLE users ADD COLUMN phone2 TEXT")
+        user_cols = {r["name"] for r in await cur.fetchall()}
+        for col, ddl in (
+            ("phone2", "TEXT"),
+            ("started", "INTEGER NOT NULL DEFAULT 0"),  # botni ochgan (unga yozish mumkin)
+            ("msgs", "INTEGER NOT NULL DEFAULT 0"),
+            ("last_seen", "TEXT"),
+        ):
+            if col not in user_cols:
+                await db.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
         if "driver_id" not in cols:
             await db.execute("ALTER TABLE orders ADD COLUMN driver_id INTEGER")
         await db.commit()
@@ -288,6 +311,134 @@ async def link_msg(admin_msg_id: int, client_id: int):
 async def linked_client(admin_msg_id: int) -> int | None:
     r = await _one("SELECT client_id FROM msg_links WHERE admin_msg_id=?", (admin_msg_id,))
     return r["client_id"] if r else None
+
+
+# ---------- panel: mijoz va shofyorlar ----------
+async def touch_user(
+    tg_id: int, username: str | None, name: str, in_bot: bool, phone: str | None = None, count: int = 1
+):
+    """Yozgan odamni ro'yxatga oladi. Admin tahrirlagan ism saqlanib qoladi."""
+    await _exec(
+        """INSERT INTO users (tg_id, username, name, phone, started, msgs, last_seen)
+           VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)
+           ON CONFLICT(tg_id) DO UPDATE SET username=excluded.username,
+               name=COALESCE(users.name, excluded.name),
+               phone=COALESCE(excluded.phone, users.phone),
+               started=MAX(users.started, excluded.started),
+               msgs=users.msgs + excluded.msgs,
+               last_seen=CURRENT_TIMESTAMP""",
+        (tg_id, username, name, phone, int(in_bot), count),
+    )
+
+
+async def count_users(is_driver: bool) -> int:
+    r = await _one("SELECT COUNT(*) FROM users WHERE is_driver=?", (int(is_driver),))
+    return r[0]
+
+
+async def page_users(is_driver: bool, offset: int, limit: int):
+    return await _all(
+        "SELECT * FROM users WHERE is_driver=? "
+        "ORDER BY COALESCE(last_seen, created_at) DESC, tg_id LIMIT ? OFFSET ?",
+        (int(is_driver), limit, offset),
+    )
+
+
+async def search_users(query: str, limit: int = 15):
+    """Ism, @username, telefon yoki mashina bo'yicha. SQLite LIKE kirillda registrni farqlaydi,
+    shuning uchun Python'da solishtiramiz."""
+    q = query.lower().lstrip("@").strip()
+    digits = "".join(ch for ch in q if ch.isdigit())
+    phone_like = len(digits) >= 4 and not any(ch.isalpha() for ch in q)
+    found = []
+    for u in await _all("SELECT * FROM users ORDER BY COALESCE(last_seen, created_at) DESC"):
+        text = " ".join(str(u[k] or "") for k in ("name", "username", "car")).lower()
+        phones = f"{u['phone'] or ''} {u['phone2'] or ''}"
+        if q in text or (phone_like and digits in phones):
+            found.append(u)
+            if len(found) == limit:
+                break
+    return found
+
+
+async def panel_stats() -> dict:
+    async def n(q):
+        r = await _one(q)
+        return r[0]
+
+    today = "date(created_at,'+5 hours') = date('now','+5 hours')"  # O'zbekiston vaqti
+    return {
+        "clients": await n("SELECT COUNT(*) FROM users WHERE is_driver=0"),
+        "drivers": await n("SELECT COUNT(*) FROM users WHERE is_driver=1"),
+        "new_today": await n(f"SELECT COUNT(*) FROM users WHERE {today}"),
+        "blocked": await n("SELECT COUNT(*) FROM blocked_users"),
+        "groups": await n("SELECT COUNT(*) FROM groups WHERE active=1"),
+        "ads": await n("SELECT COUNT(*) FROM ads WHERE enabled=1"),
+    }
+
+
+# ---------- guruhlar ----------
+async def add_group(chat_id: int, title: str | None, active: bool):
+    """Yangi guruhni yozadi; bor bo'lsa holatiga tegmaydi (o'chirilgani o'chirilgan qoladi)."""
+    await _exec(
+        "INSERT OR IGNORE INTO groups (chat_id, title, active) VALUES (?,?,?)",
+        (chat_id, title, int(active)),
+    )
+    if title:
+        await _exec("UPDATE groups SET title=? WHERE chat_id=?", (title, chat_id))
+
+
+async def set_group_active(chat_id: int, active: bool):
+    await _exec("UPDATE groups SET active=? WHERE chat_id=?", (int(active), chat_id))
+
+
+async def get_group(chat_id: int):
+    return await _one("SELECT * FROM groups WHERE chat_id=?", (chat_id,))
+
+
+async def list_groups():
+    return await _all("SELECT * FROM groups ORDER BY active DESC, title")
+
+
+# ---------- reklamalar ----------
+async def add_ad(photo_id: str | None, text: str) -> int:
+    rid, _ = await _exec("INSERT INTO ads (photo_id, text) VALUES (?,?)", (photo_id, text))
+    return rid
+
+
+async def get_ad(ad_id: int):
+    return await _one("SELECT * FROM ads WHERE id=?", (ad_id,))
+
+
+async def list_ads():
+    return await _all("SELECT * FROM ads ORDER BY id DESC LIMIT 30")
+
+
+async def next_ad():
+    """Navbatdagi reklama: eng uzoq vaqt chiqmagani."""
+    return await _one("SELECT * FROM ads WHERE enabled=1 ORDER BY last_sent, id LIMIT 1")
+
+
+async def set_ad_enabled(ad_id: int, flag: bool):
+    await _exec("UPDATE ads SET enabled=? WHERE id=?", (int(flag), ad_id))
+
+
+async def mark_ad_sent(ad_id: int, sent_at: float):
+    await _exec("UPDATE ads SET last_sent=? WHERE id=?", (sent_at, ad_id))
+
+
+async def delete_ad(ad_id: int):
+    await _exec("DELETE FROM ads WHERE id=?", (ad_id,))
+
+
+# ---------- sozlamalar ----------
+async def get_setting(key: str, default: str) -> str:
+    r = await _one("SELECT value FROM settings WHERE key=?", (key,))
+    return r["value"] if r else default
+
+
+async def set_setting(key: str, value: str):
+    await _exec("INSERT OR REPLACE INTO settings (key, value) VALUES (?,?)", (key, value))
 
 
 # ---------- bloklash ----------

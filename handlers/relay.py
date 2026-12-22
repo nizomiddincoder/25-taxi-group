@@ -18,8 +18,11 @@ from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    KeyboardButton,
     Message,
     ReactionTypeEmoji,
+    ReplyKeyboardMarkup,
+    ReplyKeyboardRemove,
 )
 
 import config
@@ -34,7 +37,8 @@ private = Router()
 private.message.filter(F.chat.type == "private")
 
 group = Router()
-group.message.filter(F.chat.id.in_(config.MAIN_GROUP_IDS))
+# lambda: guruhlar ro'yxati panel orqali ish paytida o'zgaradi
+group.message.filter(lambda m: m.chat.id in config.MAIN_GROUP_IDS)
 
 admin = Router()
 
@@ -98,8 +102,20 @@ async def _forward_to_admin(bot: Bot, message: Message, source: str) -> None:
 # ---------- botga yozilgan xabarlar ----------
 @private.message(Command("start"))
 async def start(message: Message):
+    u = message.from_user
+    if not _is_bot_admin(u.id):
+        await db.touch_user(u.id, u.username, u.full_name, in_bot=True, count=0)
+    row = await db.get_user(u.id)
+    markup = None
+    if not _is_bot_admin(u.id) and not (row and row["phone"]):
+        markup = ReplyKeyboardMarkup(
+            keyboard=[[KeyboardButton(text=kb.BTN_PHONE, request_contact=True, style="success")]],
+            resize_keyboard=True,
+            one_time_keyboard=True,
+        )
     await message.answer(
-        "Assalomu alaykum! 🚖\n\nXabaringizni yozing, admin tez orada javob beradi."
+        "Assalomu alaykum! 🚖\n\nXabaringizni yozing, admin tez orada javob beradi.",
+        reply_markup=markup,
     )
 
 
@@ -108,6 +124,10 @@ async def from_bot(message: Message, bot: Bot):
     u = message.from_user
     if not u or u.is_bot or _is_bot_admin(u.id):
         return
+    phone = None
+    if message.contact and message.contact.user_id == u.id:  # faqat o'zining raqami
+        phone = texts.parse_phone(message.contact.phone_number)
+    await db.touch_user(u.id, u.username, u.full_name, in_bot=True, phone=phone)
     try:
         await _forward_to_admin(bot, message, "BOTDAN XABAR")
     except Exception:
@@ -116,7 +136,10 @@ async def from_bot(message: Message, bot: Bot):
         return
     if time.monotonic() - _last_ack.get(u.id, 0) > 30:
         _last_ack[u.id] = time.monotonic()
-        await message.answer("✅ Murojaatingiz qabul qilindi. Hozir javob yozishadi.")
+        await message.answer(
+            "✅ Murojaatingiz qabul qilindi. Hozir javob yozishadi.",
+            reply_markup=ReplyKeyboardRemove() if phone else None,
+        )
 
 
 # ---------- asosiy guruhlar ----------
@@ -170,6 +193,8 @@ async def moderate(message: Message, bot: Bot):
             pass
         return
 
+    await db.touch_user(u.id, u.username, u.full_name, in_bot=False)
+
     # o'chirish va adminga yuborish BIR VAQTDA (xabar guruhda bir lahza ham turmasin)
     deleted, sent = await asyncio.gather(
         bot.delete_message(message.chat.id, message.message_id),
@@ -185,16 +210,22 @@ async def moderate(message: Message, bot: Bot):
 
 # Ro'yxatda yo'q guruhdan xabar kelsa, logda ID ni ko'rsatadi
 unknown = Router()
-_KNOWN = [*config.MAIN_GROUP_IDS, config.ADMIN_GROUP_ID]
+
+
+def _is_unknown(message: Message) -> bool:
+    return message.chat.id != config.ADMIN_GROUP_ID and message.chat.id not in config.MAIN_GROUP_IDS
+
+
 _warned: set[int] = set()
 
 
-@unknown.message(F.chat.type.in_({"group", "supergroup"}), ~F.chat.id.in_(_KNOWN))
+@unknown.message(F.chat.type.in_({"group", "supergroup"}), _is_unknown)
 async def unknown_group(message: Message):
     if message.chat.id not in _warned:
         _warned.add(message.chat.id)
+        await db.add_group(message.chat.id, message.chat.title, False)  # panelda qo'shish mumkin
         log.warning(
-            "⚠️ '%s' guruhidan xabar keldi, lekin ID si (%s) MAIN_GROUP_IDS da yo'q: bot tegmaydi",
+            "⚠️ '%s' guruhidan xabar keldi, lekin u (%s) faol guruhlarda yo'q: bot tegmaydi",
             message.chat.title,
             message.chat.id,
         )

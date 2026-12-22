@@ -8,7 +8,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 
 import config
 import db
-from handlers import relay
+from handlers import autopost, dashboard, relay
 from middlewares import BlockMiddleware
 
 
@@ -43,6 +43,8 @@ async def check_chats(bot: Bot, bot_id: int) -> None:
         except Exception as ex:
             log.error("❌ %s guruh %s: bot ko'ra olmayapti. ID noto'g'ri yoki bot guruhda yo'q (%s)", kind, cid, ex)
             continue
+        if kind == "ASOSIY":
+            await db.add_group(cid, chat.title, True)  # panelda nomi ko'rinsin
         if m.status == "creator":
             log.info("✅ %s guruh '%s' (%s): bot egasi", kind, chat.title, cid)
         elif m.status != "administrator":
@@ -62,6 +64,7 @@ async def main() -> None:
     )
     await db.init()
     _log_storage()
+    await dashboard.load_groups()
 
     bot = Bot(config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     me = await bot.get_me()
@@ -70,12 +73,17 @@ async def main() -> None:
     dp = Dispatcher(storage=MemoryStorage())
     dp.message.outer_middleware(BlockMiddleware())
     dp.callback_query.outer_middleware(BlockMiddleware())
-    dp.include_routers(relay.admin, relay.private, relay.group, relay.unknown)
+    # panel birinchi: aks holda uning reply'lari mijozga javob handleriga tushib qoladi
+    dp.include_routers(dashboard.router, relay.admin, relay.private, relay.group, relay.unknown)
 
     await check_chats(bot, me.id)
     await bot.delete_webhook(drop_pending_updates=True)
     logging.info("Bot ishga tushdi: @%s", config.BOT_USERNAME)
-    await dp.start_polling(bot)
+    poster = asyncio.create_task(autopost.scheduler(bot))
+    try:
+        await dp.start_polling(bot)
+    finally:
+        poster.cancel()
 
 
 if __name__ == "__main__":
